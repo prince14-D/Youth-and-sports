@@ -35,8 +35,8 @@
                     @endif
                 </div>
 
-                @if($employee->photo_path && file_exists(public_path("storage/{$employee->photo_path}")))
-                    <img src="{{ $employee->photo_url }}" alt="{{ $employee->full_name }}" class="rounded-circle border border-3 border-primary mb-2" style="width:96px;height:96px;object-fit:cover;">
+                @if($employee->has_photo)
+                    <img src="{{ route('id-cards.verify.photo', ['employeeNo' => $employee->employee_no, 'hash' => \App\Http\Controllers\StaffIdCardController::verificationHash($employee)]) }}" alt="{{ $employee->full_name }}" class="rounded-circle border border-3 border-primary mb-2" style="width:96px;height:96px;object-fit:cover;">
                 @else
                     <div class="rounded-circle bg-primary text-white d-inline-flex align-items-center justify-content-center fw-bold mb-2" style="width:96px;height:96px;font-size:28px;">
                         {{ strtoupper(substr($employee->first_name,0,1) . substr($employee->last_name,0,1)) }}

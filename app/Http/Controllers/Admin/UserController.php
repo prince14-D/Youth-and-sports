@@ -3,13 +3,18 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Models\User;
 use App\Services\AuditService;
+use App\Services\PermissionCatalogService;
+use App\Services\UserNotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 
 class UserController extends Controller
 {
@@ -78,7 +83,7 @@ class UserController extends Controller
     public function index(Request $request)
     {
         $tab = $request->query('tab', 'users');
-        $query = User::with(['roles', 'employee.department']);
+        $query = User::with(['roles', 'permissions', 'employee.department']);
 
         if ($request->filled('search')) {
             $search = $request->input('search');
@@ -121,15 +126,23 @@ class UserController extends Controller
         $roleDescriptions = self::ROLE_DESCRIPTIONS;
         $roleDashboards = self::ROLE_DASHBOARDS;
         $roleTiers = self::ROLE_TIERS;
+        $permissionGroups = PermissionCatalogService::groupedPermissions();
+
+        $tieredNames = collect($roleTiers)->flatten()->all();
+        $customRoles = $roles->filter(fn ($r) => !in_array($r->name, $tieredNames, true))->values();
+        $delegatedUsersCount = User::has('permissions')->count();
 
         return view('users.index', compact(
             'users',
             'roles',
             'rolesByName',
+            'customRoles',
             'roleCounts',
+            'delegatedUsersCount',
             'roleDescriptions',
             'roleDashboards',
             'roleTiers',
+            'permissionGroups',
             'tab'
         ));
     }
@@ -266,5 +279,188 @@ class UserController extends Controller
         $user->delete();
         AuditService::log('deleted', User::class, $user->id, [], [], "Deleted user: {$name}");
         return redirect()->route('users.index')->with('success', "User '{$name}' deleted.");
+    }
+
+    // ── Super Admin: Delegate Specific Task Permissions to a User ────────────
+
+    public function editPermissions(User $user)
+    {
+        if ($user->hasRole('System Administrator') && !auth()->user()->hasRole('System Administrator')) {
+            abort(403, 'Only a System Administrator can manage permissions for another System Administrator.');
+        }
+
+        $user->load(['roles.permissions', 'permissions', 'employee.department']);
+
+        $permissionGroups = PermissionCatalogService::groupedPermissions();
+        $rolePermissions = $user->getPermissionsViaRoles()->pluck('name')->unique()->values()->all();
+        $directPermissions = $user->getDirectPermissions()->pluck('name')->unique()->values()->all();
+
+        $delegationLogs = AuditLog::where('model_type', User::class)
+            ->where('model_id', $user->id)
+            ->whereIn('action', ['permissions_delegated', 'role_permissions_updated'])
+            ->latest('id')
+            ->take(15)
+            ->get();
+
+        return view('users.permissions', compact(
+            'user',
+            'permissionGroups',
+            'rolePermissions',
+            'directPermissions',
+            'delegationLogs'
+        ));
+    }
+
+    public function updatePermissions(Request $request, User $user)
+    {
+        if ($user->hasRole('System Administrator') && !auth()->user()->hasRole('System Administrator')) {
+            abort(403, 'Only a System Administrator can delegate permissions for another System Administrator.');
+        }
+
+        $allValid = Permission::pluck('name')->all();
+
+        $data = $request->validate([
+            'permissions'     => 'nullable|array',
+            'permissions.*'   => [Rule::in($allValid)],
+            'delegation_note' => 'nullable|string|max:500',
+        ]);
+
+        $roleInherited = $user->getPermissionsViaRoles()->pluck('name')->all();
+        $oldDirect = $user->getDirectPermissions()->pluck('name')->values()->all();
+
+        // Store only extra delegated tasks beyond what the user's primary role already grants
+        $requested = array_values(array_unique($data['permissions'] ?? []));
+        $newDirect = array_values(array_diff($requested, $roleInherited));
+
+        // Guard high-privilege admin permissions so only System Administrator can delegate them
+        if (!auth()->user()->hasRole('System Administrator')) {
+            $restricted = ['assign roles', 'manage system settings', 'manage system backups', 'delete users'];
+            $newDirect = array_values(array_diff($newDirect, $restricted));
+        }
+
+        $user->syncPermissions($newDirect);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        $added = array_values(array_diff($newDirect, $oldDirect));
+        $removed = array_values(array_diff($oldDirect, $newDirect));
+        $note = trim((string) ($data['delegation_note'] ?? ''));
+
+        $summaryParts = [];
+        if (!empty($added)) {
+            $summaryParts[] = 'Granted: ' . implode(', ', $added);
+        }
+        if (!empty($removed)) {
+            $summaryParts[] = 'Revoked: ' . implode(', ', $removed);
+        }
+        $summary = !empty($summaryParts) ? implode(' | ', $summaryParts) : 'No direct permission changes';
+
+        AuditService::log(
+            'permissions_delegated',
+            User::class,
+            $user->id,
+            ['direct_permissions' => $oldDirect],
+            ['direct_permissions' => $newDirect, 'added' => $added, 'removed' => $removed, 'note' => $note],
+            "Updated delegated task permissions for {$user->name}: {$summary}" . ($note ? " (Note: {$note})" : '')
+        );
+
+        if (!empty($added) && $user->id !== auth()->id()) {
+            $labels = array_map(fn ($p) => PermissionCatalogService::labelFor($p), $added);
+            UserNotificationService::send(
+                $user,
+                'task_permissions_granted',
+                'New Task Permissions Assigned',
+                auth()->user()->name . ' assigned you permission to perform: ' . implode(', ', array_slice($labels, 0, 4)) . (count($labels) > 4 ? ' +' . (count($labels) - 4) . ' more' : '') . ($note ? ". Note: {$note}" : '.'),
+                ['url' => route('dashboard')]
+            );
+        }
+
+        return redirect()->route('users.permissions.edit', $user)
+            ->with('success', "Delegated task permissions updated for {$user->name} (" . count($newDirect) . " extra task permission(s) active).");
+    }
+
+    // ── Super Admin: Customize Role Permissions & Create Custom Roles ────────
+
+    public function storeRole(Request $request)
+    {
+        $allValid = Permission::pluck('name')->all();
+
+        $data = $request->validate([
+            'name'          => 'required|string|max:80|unique:roles,name',
+            'permissions'   => 'required|array|min:1',
+            'permissions.*' => [Rule::in($allValid)],
+        ], [
+            'permissions.required' => 'Please select at least one task permission for this custom role.',
+        ]);
+
+        $perms = array_values(array_unique(array_merge(['view dashboard'], $data['permissions'])));
+
+        $role = Role::create([
+            'name'       => trim($data['name']),
+            'guard_name' => 'web',
+        ]);
+        $role->syncPermissions($perms);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        AuditService::log(
+            'role_created',
+            Role::class,
+            $role->id,
+            [],
+            ['role' => $role->name, 'permissions_count' => count($perms), 'permissions' => $perms],
+            "Created custom role '{$role->name}' with " . count($perms) . " task permission(s)"
+        );
+
+        return redirect()->route('users.index', ['tab' => 'roles'])
+            ->with('success', "Custom role '{$role->name}' created with " . count($perms) . " task permission(s). You can now assign it to any user.");
+    }
+
+    public function editRolePermissions(Role $role)
+    {
+        $role->load('permissions');
+        $permissionGroups = PermissionCatalogService::groupedPermissions();
+        $assignedPermissions = $role->permissions->pluck('name')->all();
+        $usersCount = $role->users()->count();
+
+        return view('users.role-permissions', compact(
+            'role',
+            'permissionGroups',
+            'assignedPermissions',
+            'usersCount'
+        ));
+    }
+
+    public function updateRolePermissions(Request $request, Role $role)
+    {
+        $allValid = Permission::pluck('name')->all();
+
+        $data = $request->validate([
+            'permissions'   => 'nullable|array',
+            'permissions.*' => [Rule::in($allValid)],
+        ]);
+
+        $oldPerms = $role->permissions->pluck('name')->values()->all();
+        $newPerms = array_values(array_unique($data['permissions'] ?? []));
+
+        // Protect System Administrator from locking itself out of core governance permissions
+        if ($role->name === 'System Administrator') {
+            $newPerms = array_values(array_unique(array_merge($newPerms, [
+                'view dashboard', 'view users', 'create users', 'edit users', 'view roles', 'assign roles', 'manage system settings',
+            ])));
+        }
+
+        $role->syncPermissions($newPerms);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        AuditService::log(
+            'role_permissions_updated',
+            Role::class,
+            $role->id,
+            ['permissions_count' => count($oldPerms)],
+            ['role' => $role->name, 'permissions_count' => count($newPerms)],
+            "Updated role permissions for '{$role->name}' (" . count($newPerms) . " active permissions)"
+        );
+
+        return redirect()->route('roles.permissions.edit', $role)
+            ->with('success', "Role '{$role->name}' permissions updated (" . count($newPerms) . " task permissions active for all assigned users).");
     }
 }

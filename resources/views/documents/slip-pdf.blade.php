@@ -73,6 +73,36 @@
         </tbody>
     </table>
 
+    @if($document->signatures && $document->signatures->isNotEmpty())
+        <h4 style="margin:16px 0 6px; color:#0b1f4b;">Applied Electronic Digital Signatures</h4>
+        <table class="trail">
+            <thead>
+                <tr>
+                    <th>Signer &amp; Designation</th>
+                    <th>Electronic Signature</th>
+                    <th>Signed At</th>
+                    <th>SHA-256 Certificate Seal</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($document->signatures as $sig)
+                    <tr>
+                        <td><strong>{{ $sig->signer_name }}</strong><br><span style="color:#64748b;font-size:9px;">{{ $sig->signer_designation }} ({{ $sig->signer_role }})</span></td>
+                        <td style="text-align:center;">
+                            @if($sig->signature_type === 'drawn')
+                                <img src="{{ $sig->signature_data }}" style="max-height:36px;" alt="Signature">
+                            @else
+                                <span style="font-style:italic; font-size:14px; color:#0b1f4b;">{{ $sig->signature_data }}</span>
+                            @endif
+                        </td>
+                        <td>{{ $sig->signed_at?->format('d M Y, h:i A') }}</td>
+                        <td style="font-family:monospace; font-size:9px;">{{ strtoupper(substr($sig->certificate_hash, 0, 16)) }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
+
     <div style="margin-top:18px; font-size:9px; color:#64748b;">
         Generated {{ now()->format('d M Y, h:i A') }} from the Ministry of Youth &amp; Sports Paperless HRMIS &amp; Document Tracking System.
     </div>

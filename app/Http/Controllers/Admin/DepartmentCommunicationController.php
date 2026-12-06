@@ -33,7 +33,7 @@ class DepartmentCommunicationController extends Controller
             'communication_type' => 'required|in:Request,Notice,Approval,Document Submission',
             'attachment' => 'nullable|file|max:10240|mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png',
         ]);
-        $communication = DepartmentCommunication::create([...$data, 'attachment_path' => $request->hasFile('attachment') ? $request->file('attachment')->store('department-communications', 'private') : null, 'sent_by' => $request->user()->id, 'reference_no' => 'DC-' . now()->format('Ymd') . '-' . Str::upper(Str::random(6))]);
+        $communication = DepartmentCommunication::create([...$data, 'attachment_path' => $request->hasFile('attachment') ? \App\Services\EncryptedFileService::storeUploadedFile($request->file('attachment'), 'department-communications') : null, 'sent_by' => $request->user()->id, 'reference_no' => 'DC-' . now()->format('Ymd') . '-' . Str::upper(Str::random(6))]);
         $from = Department::findOrFail($data['from_department_id']);
         $recipients = Employee::active()->where('department_id', $data['to_department_id'])->with('user')->get();
         $emails = [];
@@ -50,7 +50,7 @@ class DepartmentCommunicationController extends Controller
     public function respond(Request $request, DepartmentCommunication $communication): RedirectResponse
     {
         $data = $request->validate(['response' => 'required|string|max:10000', 'response_attachment' => 'nullable|file|max:10240|mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png']);
-        $communication->update(['status' => 'Responded', 'response' => $data['response'], 'response_attachment_path' => $request->hasFile('response_attachment') ? $request->file('response_attachment')->store('department-communications', 'private') : null, 'responded_by' => $request->user()->id, 'responded_at' => now()]);
+        $communication->update(['status' => 'Responded', 'response' => $data['response'], 'response_attachment_path' => $request->hasFile('response_attachment') ? \App\Services\EncryptedFileService::storeUploadedFile($request->file('response_attachment'), 'department-communications') : null, 'responded_by' => $request->user()->id, 'responded_at' => now()]);
         return back()->with('success', 'Department response recorded.');
     }
 }

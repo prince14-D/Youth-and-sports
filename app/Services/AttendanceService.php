@@ -350,12 +350,8 @@ class AttendanceService
         }
 
         $directory = 'attendance/photos/' . $employee->employee_no;
-        $fileName = $attendanceDate . '_' . $label . '_' . Str::uuid() . '.jpg';
-        $path = $directory . '/' . $fileName;
 
-        Storage::disk('public')->put($path, $binary);
-
-        return $path;
+        return \App\Services\EncryptedFileService::storeContents($binary, $directory, $attendanceDate . '_' . $label);
     }
 
     private function identifyEmployeeFromPhoto(string $capturedPhoto, ?array $faceDescriptor = null): ?Employee
@@ -440,11 +436,16 @@ class AttendanceService
                 foreach ($enrollments as $enrollment) {
                     $photoPath = $enrollment->face_photo_path;
 
-                    if (!$photoPath || !Storage::disk('public')->exists($photoPath)) {
+                    if (!$photoPath || !\App\Services\EncryptedFileService::exists($photoPath)) {
                         continue;
                     }
 
-                    $referenceHash = $this->imageHashFromPath(Storage::disk('public')->path($photoPath));
+                    try {
+                        $referenceBinary = \App\Services\EncryptedFileService::getDecryptedContents($photoPath);
+                        $referenceHash = $this->imageHashFromBinary($referenceBinary);
+                    } catch (\Throwable $e) {
+                        continue;
+                    }
 
                     if ($referenceHash === null) {
                         continue;

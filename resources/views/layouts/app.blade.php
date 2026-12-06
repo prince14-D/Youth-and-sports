@@ -720,16 +720,24 @@
                 <i class="bi bi-grid-1x2"></i> Dashboard
             </a>
         </li>
+        @can('view department tasks')
+        <li class="nav-item">
+            <a href="{{ route('tasks.index') }}" class="nav-link {{ request()->routeIs('tasks.*') ? 'active' : '' }}">
+                <i class="bi bi-clipboard2-check"></i> Department Work &amp; Tasks
+            </a>
+        </li>
+        @endcan
         @can('view document workflow')
         <li class="nav-item">
             <a href="#menuDocuments" class="nav-link {{ request()->is('documents*') ? 'active' : '' }}"
                data-bs-toggle="collapse" aria-expanded="{{ request()->is('documents*') ? 'true' : 'false' }}">
-                <i class="bi bi-folder-symlink"></i> Document Workflow
+                <i class="bi bi-folder-symlink"></i> Documents &amp; Channels
                 <i class="bi bi-chevron-right nav-arrow"></i>
             </a>
             <ul class="sidebar-submenu collapse {{ request()->is('documents*') ? 'show' : '' }}" id="menuDocuments">
-                <li><a href="{{ route('documents.index') }}" class="nav-link {{ request()->routeIs('documents.index') ? 'active' : '' }}">Requests &amp; Files</a></li>
-                <li><a href="{{ route('documents.track') }}" class="nav-link {{ request()->routeIs('documents.track') ? 'active' : '' }}">Track Document Office</a></li>
+                <li><a href="{{ route('documents.index') }}" class="nav-link {{ request()->routeIs('documents.index') && request('tab') !== 'channels' ? 'active' : '' }}">Document Hub</a></li>
+                <li><a href="{{ route('documents.index', ['tab' => 'channels']) }}" class="nav-link {{ request()->routeIs('documents.index') && request('tab') === 'channels' ? 'active' : '' }}">Private Employee Channels</a></li>
+                <li><a href="{{ route('documents.track') }}" class="nav-link {{ request()->routeIs('documents.track') ? 'active' : '' }}">Track Document</a></li>
             </ul>
         </li>
         @endcan
@@ -801,6 +809,42 @@
             </a>
         </li>
     </ul>
+
+    @if($authUser && $authUser->getDirectPermissions()->isNotEmpty())
+    <p class="sidebar-section-title">Delegated Tasks</p>
+    <ul class="sidebar-nav">
+        @can('view leave')
+        <li class="nav-item"><a href="{{ route('leave.approvals') }}" class="nav-link {{ request()->routeIs('leave.approvals') ? 'active' : '' }}"><i class="bi bi-calendar-check"></i> Leave Approvals</a></li>
+        @endcan
+        @can('view assets')
+        <li class="nav-item"><a href="{{ route('assets.index') }}" class="nav-link {{ request()->routeIs('assets.*') ? 'active' : '' }}"><i class="bi bi-box-seam"></i> Asset Management</a></li>
+        @endcan
+        @can('view payroll')
+        <li class="nav-item"><a href="{{ route('payroll.index') }}" class="nav-link {{ request()->routeIs('payroll.*') ? 'active' : '' }}"><i class="bi bi-cash-stack"></i> Payroll &amp; Finance</a></li>
+        @endcan
+        @can('view procurement')
+        <li class="nav-item"><a href="{{ route('procurement.dashboard') }}" class="nav-link {{ request()->routeIs('procurement.*') ? 'active' : '' }}"><i class="bi bi-cart-check"></i> Procurement Unit</a></li>
+        @endcan
+        @can('view stadium management')
+        <li class="nav-item"><a href="{{ route('stadium.dashboard') }}" class="nav-link {{ request()->routeIs('stadium.*') ? 'active' : '' }}"><i class="bi bi-trophy"></i> Stadium Management</a></li>
+        @endcan
+        @can('view vacancies')
+        <li class="nav-item"><a href="{{ route('recruitment.vacancies') }}" class="nav-link {{ request()->routeIs('recruitment.*') ? 'active' : '' }}"><i class="bi bi-briefcase"></i> Recruitment</a></li>
+        @endcan
+        @can('view reports')
+        <li class="nav-item"><a href="{{ route('reports.index') }}" class="nav-link {{ request()->routeIs('reports.*') ? 'active' : '' }}"><i class="bi bi-bar-chart"></i> Reports &amp; Analytics</a></li>
+        @endcan
+        @can('view audit logs')
+        <li class="nav-item"><a href="{{ route('audit.index') }}" class="nav-link {{ request()->routeIs('audit.*') ? 'active' : '' }}"><i class="bi bi-journal-text"></i> Audit Logs</a></li>
+        @endcan
+        @can('view users')
+        <li class="nav-item"><a href="{{ route('users.index') }}" class="nav-link {{ request()->routeIs('users.*') ? 'active' : '' }}"><i class="bi bi-shield-lock"></i> Users &amp; Roles</a></li>
+        @endcan
+        @can('manage system settings')
+        <li class="nav-item"><a href="{{ route('settings.index') }}" class="nav-link {{ request()->routeIs('settings.*') ? 'active' : '' }}"><i class="bi bi-gear"></i> System Settings</a></li>
+        @endcan
+    </ul>
+    @endif
     @else
     <p class="sidebar-section-title">Human Resources</p>
     <ul class="sidebar-nav">
@@ -1175,6 +1219,7 @@
                 @can('view reports')
                 <li><a class="dropdown-item py-2" href="{{ route('reports.index') }}"><i class="bi bi-file-earmark-bar-graph me-2 text-info"></i>System Reports</a></li>
                 @endcan
+                <li><a class="dropdown-item py-2" href="{{ route('password.change.form') }}"><i class="bi bi-key me-2 text-navy"></i>Change Password</a></li>
                 <li><hr class="dropdown-divider"></li>
                 <li>
                     <form method="POST" action="{{ route('logout') }}">

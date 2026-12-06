@@ -220,10 +220,15 @@ class Employee extends Model
 
     public function getPhotoUrlAttribute(): string
     {
-        if ($this->photo_path && file_exists(public_path("storage/{$this->photo_path}"))) {
-            return asset("storage/{$this->photo_path}");
+        if ($this->photo_path && \App\Services\EncryptedFileService::exists($this->photo_path)) {
+            return route('secure-files.employee-photo', $this->id);
         }
         return asset("images/default-avatar.png");
+    }
+
+    public function getHasPhotoAttribute(): bool
+    {
+        return (bool) ($this->photo_path && \App\Services\EncryptedFileService::exists($this->photo_path));
     }
 
     public function getYearsOfServiceAttribute(): ?string

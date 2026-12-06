@@ -63,11 +63,9 @@ class AttendanceEnrollmentController extends Controller
 
         if ($request->filled('face_photo_base64')) {
             $imageData = preg_replace('/^data:image\/\w+;base64,/', '', $request->input('face_photo_base64'));
-            $fileName = 'attendance/faces/' . uniqid() . '.jpg';
-            Storage::disk('public')->put($fileName, base64_decode($imageData));
-            $facePhotoPath = $fileName;
+            $facePhotoPath = \App\Services\EncryptedFileService::storeContents(base64_decode($imageData), 'attendance/faces', $employee->employee_no);
         } elseif ($request->hasFile('face_photo')) {
-            $facePhotoPath = $request->file('face_photo')->store('attendance/faces', 'public');
+            $facePhotoPath = \App\Services\EncryptedFileService::storeUploadedFile($request->file('face_photo'), 'attendance/faces', $employee->employee_no);
         }
 
         if ($request->filled('face_descriptor_json')) {

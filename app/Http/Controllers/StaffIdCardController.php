@@ -97,11 +97,8 @@ class StaffIdCardController extends Controller
             ? 'data:image/png;base64,' . base64_encode(file_get_contents($logoFile))
             : null;
 
-        // Photo base64
-        $photoFile = $employee->photo_path ? public_path("storage/{$employee->photo_path}") : null;
-        $photoDataUri = ($photoFile && is_file($photoFile))
-            ? 'data:' . (mime_content_type($photoFile) ?: 'image/jpeg') . ';base64,' . base64_encode(file_get_contents($photoFile))
-            : null;
+        // Photo base64 (decrypted in memory from encrypted vault)
+        $photoDataUri = \App\Services\EncryptedFileService::toDataUri($employee->photo_path);
 
         $issueDate = $employee->date_joined ?? now();
         $validUntil = $isContractor

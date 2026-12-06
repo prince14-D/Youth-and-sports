@@ -240,7 +240,7 @@ class EmployeeDashboardController extends Controller
         }
 
         $path = $request->hasFile('document')
-            ? $request->file('document')->store('contracts/renewals', 'public')
+            ? \App\Services\EncryptedFileService::storeUploadedFile($request->file('document'), 'contracts/renewals')
             : null;
 
         $renewal = ContractRenewal::create([

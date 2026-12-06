@@ -1,7 +1,11 @@
 <?php
 
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\Auth\PasswordChangeController;
 use App\Http\Controllers\Auth\PasswordResetController;
+use App\Http\Controllers\Auth\TwoFactorController;
+use App\Http\Controllers\DepartmentTaskController;
+use App\Http\Controllers\SecureFileController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\EmployeeController;
 use App\Http\Controllers\Admin\DepartmentController;
@@ -50,12 +54,17 @@ Route::post('/careers/{vacancy}/apply', [RecruitmentController::class, 'apply'])
 
 // Public Staff & Contractor ID Card QR Verification
 Route::get('/verify-id/{employeeNo}/{hash}', [StaffIdCardController::class, 'verify'])->name('id-cards.verify');
+Route::get('/verify-id/{employeeNo}/{hash}/photo', [SecureFileController::class, 'verifiedIdPhoto'])->name('id-cards.verify.photo');
 
 // ── Guest Routes (Auth) ───────────────────────────────────────────────────
 Route::middleware('guest')->group(function () {
     Route::get('/', fn() => redirect()->route('login'));
     Route::get('/login', [LoginController::class, 'showLoginForm'])->name('login');
-    Route::post('/login', [LoginController::class, 'login']);
+    Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:15,1');
+    Route::get('/two-factor-challenge', [TwoFactorController::class, 'show'])->name('2fa.challenge');
+    Route::post('/two-factor-challenge', [TwoFactorController::class, 'verify'])->middleware('throttle:10,1')->name('2fa.verify');
+    Route::post('/two-factor-challenge/resend', [TwoFactorController::class, 'resend'])->middleware('throttle:5,1')->name('2fa.resend');
+    Route::post('/two-factor-challenge/cancel', [TwoFactorController::class, 'cancel'])->name('2fa.cancel');
     Route::get('/forgot-password', [PasswordResetController::class, 'request'])->name('password.request');
     Route::post('/forgot-password', [PasswordResetController::class, 'email'])->name('password.email');
     Route::get('/reset-password/{token}', [PasswordResetController::class, 'form'])->name('password.reset');
@@ -63,10 +72,25 @@ Route::middleware('guest')->group(function () {
 });
 
 // ── Authenticated Routes ──────────────────────────────────────────────────
-Route::middleware(['auth', 'active.user'])->group(function () {
+Route::middleware(['auth', 'active.user', 'password.fresh'])->group(function () {
 
-    // Logout
+    // Logout & Password Rotation (First Login + 90-Day Expiry)
     Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
+    Route::get('/password/change', [PasswordChangeController::class, 'show'])->name('password.change.form');
+    Route::post('/password/change', [PasswordChangeController::class, 'update'])->name('password.change.update');
+
+    // Department Work, Task Assignment & Direct Employee-to-Boss Submission
+    Route::middleware('can:view department tasks')->prefix('tasks')->name('tasks.')->group(function () {
+        Route::get('/', [DepartmentTaskController::class, 'index'])->name('index');
+        Route::post('/', [DepartmentTaskController::class, 'store'])->name('store')->middleware('can:assign department tasks');
+        Route::post('/direct-submit', [DepartmentTaskController::class, 'directSubmitToBoss'])->name('direct-submit');
+        Route::get('/{task}', [DepartmentTaskController::class, 'show'])->name('show');
+        Route::post('/{task}/progress', [DepartmentTaskController::class, 'updateProgress'])->name('progress');
+        Route::post('/{task}/submit', [DepartmentTaskController::class, 'submitWork'])->name('submit');
+        Route::post('/{task}/review', [DepartmentTaskController::class, 'review'])->name('review');
+        Route::get('/{task}/reference', [DepartmentTaskController::class, 'downloadReference'])->name('reference.download');
+        Route::get('/{task}/submissions/{submission}', [DepartmentTaskController::class, 'downloadSubmission'])->name('submissions.download');
+    });
 
     // Dashboard (role-aware router)
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard')
@@ -80,7 +104,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
         ->name('dma.dashboard')
         ->middleware(['can:view dma dashboard', 'role:Deputy Minister for Administration']);
 
-    // Paperless Ministry Document & Request Workflow (with strict marked-office visibility & tracking query)
+    // Paperless Ministry Document, Version Control, E-Signatures & Employee Private Channel Workflow
     Route::middleware('can:view document workflow')->group(function () {
         Route::get('/documents', [DocumentWorkflowController::class, 'index'])->name('documents.index');
         Route::get('/documents/track', [DocumentWorkflowController::class, 'track'])->name('documents.track');
@@ -88,6 +112,12 @@ Route::middleware(['auth', 'active.user'])->group(function () {
         Route::get('/documents/{document}', [DocumentWorkflowController::class, 'show'])->name('documents.show');
         Route::get('/documents/{document}/attachment', [DocumentWorkflowController::class, 'downloadAttachment'])->name('documents.attachment');
         Route::get('/documents/{document}/logs/{log}/attachment', [DocumentWorkflowController::class, 'downloadLogAttachment'])->name('documents.logs.attachment');
+        Route::post('/documents/{document}/versions', [DocumentWorkflowController::class, 'uploadVersion'])->name('documents.versions.store');
+        Route::get('/documents/{document}/versions/{version}', [DocumentWorkflowController::class, 'downloadVersion'])->name('documents.versions.download');
+        Route::post('/documents/{document}/sign', [DocumentWorkflowController::class, 'sign'])->name('documents.sign');
+        Route::post('/documents/{document}/messages', [DocumentWorkflowController::class, 'postMessage'])->name('documents.messages.store');
+        Route::get('/documents/{document}/messages/{message}/attachment', [DocumentWorkflowController::class, 'downloadChannelAttachment'])->name('documents.messages.attachment');
+        Route::post('/documents/{document}/channel-members', [DocumentWorkflowController::class, 'addChannelMember'])->name('documents.channel-members.store');
         Route::get('/documents/{document}/slip.pdf', [DocumentWorkflowController::class, 'movementSlipPdf'])->name('documents.slip-pdf');
         Route::post('/documents/{document}/receive', [DocumentWorkflowController::class, 'receive'])->name('documents.receive');
         Route::post('/documents/{document}/forward', [DocumentWorkflowController::class, 'forward'])->name('documents.forward');
@@ -177,9 +207,14 @@ Route::middleware(['auth', 'active.user'])->group(function () {
         Route::resource('departments', DepartmentController::class);
     });
 
-    // Users & Roles
+    // Users, Roles & Super Admin Task Permission Delegation
     Route::middleware('can:view users')->group(function () {
         Route::post('/users/{user}/toggle-status', [UserController::class, 'toggleStatus'])->name('users.toggle-status')->middleware('can:edit users');
+        Route::get('/users/{user}/permissions', [UserController::class, 'editPermissions'])->name('users.permissions.edit')->middleware('can:assign roles');
+        Route::put('/users/{user}/permissions', [UserController::class, 'updatePermissions'])->name('users.permissions.update')->middleware('can:assign roles');
+        Route::post('/roles', [UserController::class, 'storeRole'])->name('roles.store')->middleware('role:System Administrator');
+        Route::get('/roles/{role}/permissions', [UserController::class, 'editRolePermissions'])->name('roles.permissions.edit')->middleware('role:System Administrator');
+        Route::put('/roles/{role}/permissions', [UserController::class, 'updateRolePermissions'])->name('roles.permissions.update')->middleware('role:System Administrator');
         Route::resource('users', UserController::class);
     });
 
@@ -232,7 +267,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
         Route::get('/audit', [AuditController::class, 'index'])->name('audit.index');
     });
 
-    Route::middleware(['can:view internal audit', 'role:Auditor|Minister|Deputy Minister for Administration'])->group(function () {
+    Route::middleware('can:view internal audit')->group(function () {
         Route::get('/internal-audit/dashboard', [InternalAuditController::class, 'dashboard'])->name('internal-audit.dashboard');
         Route::get('/internal-audit/report.pdf', [InternalAuditController::class, 'reportPdf'])->name('internal-audit.report.pdf');
         Route::get('/internal-audit/findings.csv', [InternalAuditController::class, 'exportFindingsCsv'])->name('internal-audit.findings.csv');
@@ -250,16 +285,35 @@ Route::middleware(['auth', 'active.user'])->group(function () {
             ->middleware('can:manage internal audit');
     });
 
+    // Encrypted File Vault — Authorized Decrypted File Delivery
+    Route::prefix('secure-files')->name('secure-files.')->group(function () {
+        Route::get('/employees/{employee}/photo', [SecureFileController::class, 'employeePhoto'])->name('employee-photo');
+        Route::get('/employee-documents/{document}', [SecureFileController::class, 'employeeDocument'])->name('employee-document');
+        Route::get('/excuses/{excuse}/attachment', [SecureFileController::class, 'excuseAttachment'])->name('excuse-attachment');
+        Route::get('/contract-renewals/{renewal}/document', [SecureFileController::class, 'contractRenewalDocument'])->name('contract-renewal');
+        Route::get('/job-applications/{application}/resume', [SecureFileController::class, 'jobApplicationResume'])->name('job-application-resume');
+        Route::get('/grievances/{grievance}/evidence', [SecureFileController::class, 'grievanceEvidence'])->name('grievance-evidence');
+        Route::get('/department-communications/{communication}/{slot}', [SecureFileController::class, 'departmentCommunicationAttachment'])
+            ->whereIn('slot', ['attachment', 'response'])
+            ->name('department-communication');
+        Route::get('/finance-transactions/{transaction}/attachment', [SecureFileController::class, 'financeTransactionAttachment'])->name('finance-transaction');
+    });
+
     // System Settings
     Route::middleware('can:manage system settings')->group(function () {
         Route::get('/settings', [App\Http\Controllers\Admin\SettingsController::class, 'index'])->name('settings.index');
         Route::post('/settings', [App\Http\Controllers\Admin\SettingsController::class, 'update'])->name('settings.update');
         Route::post('/settings/mail', [App\Http\Controllers\Admin\SettingsController::class, 'updateMail'])->name('settings.mail.update');
         Route::post('/settings/test-email', [App\Http\Controllers\Admin\SettingsController::class, 'sendTestEmail'])->name('settings.test-email');
+        Route::post('/settings/security', [App\Http\Controllers\Admin\SettingsController::class, 'updateSecurity'])->name('settings.security.update');
+        Route::post('/settings/encrypt-existing', [App\Http\Controllers\Admin\SettingsController::class, 'encryptExistingFiles'])->name('settings.security.encrypt-existing');
+        Route::post('/settings/backups', [App\Http\Controllers\Admin\SettingsController::class, 'createBackup'])->name('settings.backups.create');
+        Route::get('/settings/backups/{filename}', [App\Http\Controllers\Admin\SettingsController::class, 'downloadBackup'])->name('settings.backups.download');
+        Route::delete('/settings/backups/{filename}', [App\Http\Controllers\Admin\SettingsController::class, 'deleteBackup'])->name('settings.backups.delete');
     });
 
     // Procurement Unit: tenders, bidding, bid evaluation, supplier registry & compliance
-    Route::middleware(['can:view procurement', 'role:Procurement Officer|Minister|Deputy Minister for Administration|Auditor'])->prefix('procurement')->name('procurement.')->group(function () {
+    Route::middleware('can:view procurement')->prefix('procurement')->name('procurement.')->group(function () {
         Route::get('/dashboard', [ProcurementController::class, 'dashboard'])->name('dashboard');
         Route::get('/report.pdf', [ProcurementController::class, 'reportPdf'])->name('report.pdf');
         Route::get('/tenders.csv', [ProcurementController::class, 'exportTendersCsv'])->name('tenders.csv');
@@ -279,7 +333,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     });
 
     // Stadium Management: facilities, event preparation, maintenance work orders & safety inspections
-    Route::middleware(['can:view stadium management', 'role:Stadium Manager|Minister|Deputy Minister for Administration|Auditor'])->prefix('stadium')->name('stadium.')->group(function () {
+    Route::middleware('can:view stadium management')->prefix('stadium')->name('stadium.')->group(function () {
         Route::get('/dashboard', [StadiumManagementController::class, 'dashboard'])->name('dashboard');
         Route::get('/report.pdf', [StadiumManagementController::class, 'reportPdf'])->name('report.pdf');
         Route::get('/maintenance.csv', [StadiumManagementController::class, 'exportMaintenanceCsv'])->name('maintenance.csv');

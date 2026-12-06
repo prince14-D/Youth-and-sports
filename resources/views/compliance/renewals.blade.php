@@ -87,7 +87,7 @@
                                 <div><span class="text-muted">Current:</span> {{ $r->current_end_date?->format('d M Y') ?? '—' }}</div>
                                 <div class="fw-bold text-success"><span class="text-muted fw-normal">Proposed:</span> {{ $r->proposed_end_date?->format('d M Y') ?? '—' }}</div>
                                 @if($r->document_path)
-                                    <a href="{{ asset('storage/' . $r->document_path) }}" target="_blank" class="small text-decoration-none"><i class="bi bi-paperclip"></i> Document</a>
+                                    <a href="{{ route('secure-files.contract-renewal', $r) }}" target="_blank" class="small text-decoration-none"><i class="bi bi-shield-lock me-1"></i>Document</a>
                                 @endif
                             </td>
                             <td>

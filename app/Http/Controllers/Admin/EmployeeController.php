@@ -73,12 +73,7 @@ class EmployeeController extends Controller
             'emergencyContacts', 'user',
         ]);
 
-        $photoFile = $employee->photo_path
-            ? public_path("storage/{$employee->photo_path}")
-            : null;
-        $profilePhoto = ($photoFile && is_file($photoFile))
-            ? 'data:' . (mime_content_type($photoFile) ?: 'image/png') . ';base64,' . base64_encode(file_get_contents($photoFile))
-            : null;
+        $profilePhoto = \App\Services\EncryptedFileService::toDataUri($employee->photo_path);
 
         return Pdf::loadView('employees.profile-pdf', compact('employee', 'profilePhoto'))
             ->setPaper('a4')
@@ -149,8 +144,7 @@ class EmployeeController extends Controller
         ]);
 
         $file = $request->file('file');
-        $filename = time() . '_' . $file->getClientOriginalName();
-        $path = $file->storeAs('employees/documents/' . $employee->id, $filename, 'public');
+        $path = \App\Services\EncryptedFileService::storeUploadedFile($file, 'employees/documents/' . $employee->id);
 
         $doc = $employee->documents()->create([
             'document_type' => $request->document_type,
@@ -175,8 +169,8 @@ class EmployeeController extends Controller
         $doc = $employee->documents()->findOrFail($documentId);
         $title = $doc->title;
 
-        // Delete actual file
-        \Illuminate\Support\Facades\Storage::disk('public')->delete($doc->file_path);
+        // Delete actual encrypted file
+        \App\Services\EncryptedFileService::delete($doc->file_path);
         
         $doc->delete();
 

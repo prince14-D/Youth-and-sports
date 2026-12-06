@@ -6,6 +6,11 @@
 <div class="animate-in" style="max-width:700px;margin:0 auto;">
     <x-ui.page-header :title="'Edit User: ' . $user->name">
         <x-slot:actions>
+            @can('assign roles')
+            <a href="{{ route('users.permissions.edit', $user) }}" class="btn btn-primary btn-sm fw-semibold">
+                <i class="bi bi-key-fill me-1"></i>Delegate Task Permissions
+            </a>
+            @endcan
             <a href="{{ route('users.index') }}" class="btn btn-outline-navy"><i class="bi bi-arrow-left me-1"></i>Back</a>
         </x-slot:actions>
     </x-ui.page-header>

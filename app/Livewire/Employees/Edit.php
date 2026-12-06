@@ -145,12 +145,12 @@ class Edit extends Component
             'department_id', 'designation', 'employment_status', 'salary_amount_lrd', 'salary_amount_usd'
         ]);
 
-        // Handle optional Photo upload
+        // Handle optional Photo upload (Encrypted at rest)
         if ($this->photo) {
             if ($this->employee->photo_path) {
-                Storage::disk('public')->delete($this->employee->photo_path);
+                \App\Services\EncryptedFileService::delete($this->employee->photo_path);
             }
-            $photoPath = $this->photo->store('employees/photos', 'public');
+            $photoPath = \App\Services\EncryptedFileService::storeUploadedFile($this->photo, 'employees/photos', $this->employee->employee_no);
             $this->employee->photo_path = $photoPath;
         }
 

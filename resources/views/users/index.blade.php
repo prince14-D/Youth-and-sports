@@ -230,6 +230,11 @@
                         </td>
                         <td class="py-3 small">
                             <x-ui.badge variant="role">{{ $user->primary_role }}</x-ui.badge>
+                            @if($user->permissions->count() > 0)
+                                <a href="{{ route('users.permissions.edit', $user) }}" class="badge bg-primary text-white text-decoration-none ms-1" title="Extra delegated task permissions assigned by Super Admin">
+                                    <i class="bi bi-key-fill me-1"></i>+{{ $user->permissions->count() }} Task(s)
+                                </a>
+                            @endif
                             <div class="text-muted mt-1" style="font-size:11px;">
                                 <i class="bi bi-window-sidebar me-1"></i>{{ $roleDashboards[$user->primary_role] ?? 'Standard Dashboard' }}
                             </div>
@@ -243,6 +248,11 @@
                         </td>
                         <td class="pe-4 py-3 text-end text-nowrap">
                             <div class="d-flex justify-content-end gap-1">
+                                @can('assign roles')
+                                <a href="{{ route('users.permissions.edit', $user) }}" class="btn btn-sm btn-outline-primary" title="Delegate Specific Task Permissions">
+                                    <i class="bi bi-key-fill"></i>
+                                </a>
+                                @endcan
                                 @can('edit users')
                                 <a href="{{ route('users.edit', $user) }}" class="btn btn-sm btn-outline-navy" title="Edit Role / Account">
                                     <i class="bi bi-pencil"></i>
@@ -289,6 +299,16 @@
 
     {{-- TAB 2: Roles, Dashboards & Permissions Governance Matrix --}}
     @if($tab === 'roles')
+    @role('System Administrator')
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div class="small text-muted">
+            <i class="bi bi-shield-check text-success me-1"></i>As <strong>System Administrator</strong>, you can customize permissions on any role, create custom roles, or delegate one-off task permissions to individual users.
+        </div>
+        <button type="button" class="btn btn-navy btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#createCustomRoleModal">
+            <i class="bi bi-plus-circle-fill me-1"></i>Create Custom Role
+        </button>
+    </div>
+    @endrole
     @foreach($roleTiers as $tierName => $tierRoleNames)
     <div class="card border-0 shadow-sm mb-4" style="border-radius:14px;">
         <div class="card-header bg-white border-bottom py-3">
@@ -336,6 +356,11 @@
                                 </a>
                             </td>
                             <td class="text-end pe-4 text-nowrap">
+                                @role('System Administrator')
+                                <a href="{{ route('roles.permissions.edit', $roleObj) }}" class="btn btn-sm btn-outline-primary me-1" title="Customize Role Task Permissions">
+                                    <i class="bi bi-sliders"></i> Permissions
+                                </a>
+                                @endrole
                                 @can('create users')
                                 @if($roleObj->name !== 'System Administrator' || auth()->user()->hasRole('System Administrator'))
                                 <a href="{{ route('users.create', ['role' => $roleObj->name]) }}" class="btn btn-sm btn-outline-navy">
@@ -352,6 +377,93 @@
         </div>
     </div>
     @endforeach
+
+    @if(isset($customRoles) && $customRoles->isNotEmpty())
+    <div class="card border-0 shadow-sm mb-4" style="border-radius:14px;">
+        <div class="card-header bg-white border-bottom py-3">
+            <h6 class="fw-bold text-navy mb-0"><i class="bi bi-stars text-warning me-2"></i>Custom Delegated Roles</h6>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light text-uppercase">
+                    <tr>
+                        <th class="ps-4">Custom Role</th>
+                        <th>Assigned Task Permissions</th>
+                        <th class="text-center">Users</th>
+                        <th class="text-end pe-4">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($customRoles as $cRole)
+                    <tr>
+                        <td class="ps-4 py-3 fw-bold text-navy">{{ $cRole->name }}</td>
+                        <td>
+                            <div class="d-flex flex-wrap gap-1">
+                                @foreach($cRole->permissions->take(8) as $p)
+                                    <span class="badge bg-light text-secondary border" style="font-size:10px;">{{ $p->name }}</span>
+                                @endforeach
+                                @if($cRole->permissions->count() > 8)
+                                    <span class="badge bg-primary-subtle text-primary">+{{ $cRole->permissions->count() - 8 }} more</span>
+                                @endif
+                            </div>
+                        </td>
+                        <td class="text-center"><span class="badge bg-navy">{{ $cRole->users_count }} user(s)</span></td>
+                        <td class="text-end pe-4 text-nowrap">
+                            @role('System Administrator')
+                            <a href="{{ route('roles.permissions.edit', $cRole) }}" class="btn btn-sm btn-outline-primary me-1"><i class="bi bi-sliders"></i> Permissions</a>
+                            @endrole
+                            <a href="{{ route('users.create', ['role' => $cRole->name]) }}" class="btn btn-sm btn-outline-navy"><i class="bi bi-person-plus me-1"></i>Assign</a>
+                        </td>
+                    </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    </div>
+    @endif
+
+    @role('System Administrator')
+    <!-- Create Custom Role Modal -->
+    <div class="modal fade" id="createCustomRoleModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow">
+                <form method="POST" action="{{ route('roles.store') }}">
+                    @csrf
+                    <div class="modal-header bg-navy text-white">
+                        <h5 class="modal-title"><i class="bi bi-shield-plus me-2"></i>Create Custom Role with Specific Task Permissions</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        <div class="mb-3">
+                            <label class="form-label fw-bold small">Custom Role Name <span class="text-danger">*</span></label>
+                            <input type="text" name="name" class="form-control" required placeholder="e.g. Document Approver, Payroll Verifier, Asset Coordinator">
+                        </div>
+                        <label class="form-label fw-bold small mb-2">Select Task Permissions for This Role <span class="text-danger">*</span></label>
+                        <div class="row g-3">
+                            @foreach($permissionGroups as $grp)
+                                <div class="col-md-6">
+                                    <div class="border rounded p-2 bg-light h-100">
+                                        <div class="fw-bold text-navy small mb-2"><i class="bi {{ $grp['icon'] }} me-1"></i>{{ $grp['title'] }}</div>
+                                        @foreach($grp['items'] as $pName => $meta)
+                                            <label class="d-flex align-items-center gap-2 mb-1 small" style="cursor:pointer;">
+                                                <input type="checkbox" name="permissions[]" value="{{ $pName }}" class="form-check-input mt-0">
+                                                <span>{{ $meta['label'] }}</span>
+                                            </label>
+                                        @endforeach
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-navy fw-semibold"><i class="bi bi-check-lg me-1"></i>Create Role</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    @endrole
     @endif
 </div>
 @endsection

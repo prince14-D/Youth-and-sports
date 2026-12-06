@@ -130,7 +130,7 @@ class HrDataAnalystDashboardController extends Controller
 
         if ($request->hasFile('contract_file')) {
             $file = $request->file('contract_file');
-            $path = $file->store('employees/documents/' . $employee->id, 'public');
+            $path = \App\Services\EncryptedFileService::storeUploadedFile($file, 'employees/documents/' . $employee->id);
             EmployeeDocument::create([
                 'employee_id'   => $employee->id,
                 'document_type' => 'contract',

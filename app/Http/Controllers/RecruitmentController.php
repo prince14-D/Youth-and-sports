@@ -44,7 +44,7 @@ class RecruitmentController extends Controller
 
         $data['vacancy_id'] = $vacancy->id;
         $data['status'] = 'Applied';
-        $data['resume_path'] = $request->file('resume')->store('recruitment/resumes', 'public');
+        $data['resume_path'] = \App\Services\EncryptedFileService::storeUploadedFile($request->file('resume'), 'recruitment/resumes');
         unset($data['resume'], $data['consent']);
 
         $application = JobApplication::create($data);

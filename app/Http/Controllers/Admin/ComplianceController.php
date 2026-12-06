@@ -44,7 +44,7 @@ class ComplianceController extends Controller
 
         $employee = Employee::findOrFail($data['employee_id']);
         $path = $request->hasFile('document')
-            ? $request->file('document')->store('contracts/renewals', 'public')
+            ? \App\Services\EncryptedFileService::storeUploadedFile($request->file('document'), 'contracts/renewals')
             : null;
 
         $renewal = ContractRenewal::create([
@@ -170,7 +170,7 @@ class ComplianceController extends Controller
             'evidence'    => 'nullable|file|max:5120|mimes:pdf,doc,docx,jpg,jpeg,png',
         ]);
         $path = $request->hasFile('evidence')
-            ? $request->file('evidence')->store('grievances', 'private')
+            ? \App\Services\EncryptedFileService::storeUploadedFile($request->file('evidence'), 'grievances')
             : null;
         Grievance::create($data + [
             'evidence_path' => $path,

@@ -96,7 +96,7 @@
                             </td>
                             <td class="text-center">
                                 @if($app->resume_path)
-                                <a href="{{ asset('storage/'.$app->resume_path) }}" target="_blank" class="btn btn-sm btn-outline-navy" title="Download CV">
+                                <a href="{{ route('secure-files.job-application-resume', $app) }}" target="_blank" class="btn btn-sm btn-outline-navy" title="Download CV (Encrypted Vault)">
                                     <i class="bi bi-file-earmark-pdf text-danger"></i> View CV
                                 </a>
                                 @else

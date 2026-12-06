@@ -131,6 +131,115 @@
 
         <!-- Quick System Status Sidebar -->
         <div class="col-12 col-lg-5">
+            <!-- Security: Email 2FA & AES-256-GCM File Encryption Vault -->
+            <div class="card border-0 shadow-sm mb-4" style="border-radius: 16px;">
+                <div class="card-header bg-transparent border-bottom py-3 d-flex justify-content-between align-items-center">
+                    <h5 class="card-title mb-0 text-navy fw-bold"><i class="bi bi-shield-lock-fill me-2 text-danger"></i>Security &amp; File Encryption</h5>
+                    <span class="badge {{ $securityConfig['email_2fa_enabled'] && $securityConfig['file_encryption_enabled'] ? 'bg-success' : 'bg-warning text-dark' }}">
+                        {{ $securityConfig['vault']['cipher'] }}
+                    </span>
+                </div>
+                <div class="card-body p-4">
+                    <form action="{{ route('settings.security.update') }}" method="POST" class="mb-3 pb-3 border-bottom">
+                        @csrf
+                        <div class="form-check form-switch mb-3">
+                            <input class="form-check-input" type="checkbox" id="email2faSwitch" name="email_2fa_enabled" value="1" {{ $securityConfig['email_2fa_enabled'] ? 'checked' : '' }}>
+                            <label class="form-check-label fw-semibold text-navy" for="email2faSwitch" style="font-size:13px;">
+                                Require 6-Digit Email 2FA on Every Login
+                            </label>
+                            <div class="form-text" style="font-size:11px;">Sends a single-use 6-digit approval code to the user's email every time they sign in.</div>
+                        </div>
+
+                        <div class="form-check form-switch mb-3">
+                            <input class="form-check-input" type="checkbox" id="fileEncSwitch" name="file_encryption_enabled" value="1" {{ $securityConfig['file_encryption_enabled'] ? 'checked' : '' }}>
+                            <label class="form-check-label fw-semibold text-navy" for="fileEncSwitch" style="font-size:13px;">
+                                Encrypt All Uploaded Files (AES-256-GCM)
+                            </label>
+                            <div class="form-text" style="font-size:11px;">Encrypts documents, resumes, vouchers &amp; photos at rest in private storage outside the webroot.</div>
+                        </div>
+
+                        <div class="row g-2 mb-3">
+                            <div class="col-6">
+                                <label class="form-label small fw-bold text-navy">Code Expiry (mins)</label>
+                                <input type="number" name="otp_ttl_minutes" min="3" max="30" class="form-control form-control-sm" value="{{ $securityConfig['otp_ttl_minutes'] }}" required>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-bold text-navy">Max Wrong Attempts</label>
+                                <input type="number" name="otp_max_attempts" min="3" max="10" class="form-control form-control-sm" value="{{ $securityConfig['otp_max_attempts'] }}" required>
+                            </div>
+                        </div>
+
+                        <button type="submit" class="btn btn-navy btn-sm w-100">
+                            <i class="bi bi-shield-check me-1"></i>Save Security Policy
+                        </button>
+                    </form>
+
+                    <div class="bg-light rounded-3 p-3 border small">
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-muted">Encrypted Vault Files:</span>
+                            <strong class="text-success">{{ $securityConfig['vault']['encrypted_count'] }}</strong>
+                        </div>
+                        <div class="d-flex justify-content-between mb-2">
+                            <span class="text-muted">Legacy Unencrypted Files:</span>
+                            <strong class="{{ $securityConfig['vault']['legacy_count'] > 0 ? 'text-danger' : 'text-success' }}">{{ $securityConfig['vault']['legacy_count'] }}</strong>
+                        </div>
+                        @if($securityConfig['vault']['legacy_count'] > 0)
+                            <form action="{{ route('settings.security.encrypt-existing') }}" method="POST" class="mt-2">
+                                @csrf
+                                <button type="submit" class="btn btn-danger btn-sm w-100 fw-semibold">
+                                    <i class="bi bi-lock-fill me-1"></i>Encrypt All {{ $securityConfig['vault']['legacy_count'] }} Legacy File(s) Now
+                                </button>
+                            </form>
+                        @else
+                            <div class="text-success fw-semibold" style="font-size:11.5px;">
+                                <i class="bi bi-patch-check-fill me-1"></i>100% of stored uploads are encrypted at rest.
+                            </div>
+                        @endif
+                    </div>
+                </div>
+            </div>
+
+            <!-- Encrypted System Backups -->
+            <div class="card border-0 shadow-sm mb-4" style="border-radius: 16px;">
+                <div class="card-header bg-transparent border-bottom py-3 d-flex justify-content-between align-items-center">
+                    <h5 class="card-title mb-0 text-navy fw-bold"><i class="bi bi-cloud-download-fill me-2 text-primary"></i>Encrypted System Backups</h5>
+                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ count($backups ?? []) }} Archive(s)</span>
+                </div>
+                <div class="card-body p-4">
+                    <p class="small text-muted mb-3">
+                        Generates a private ZIP backup containing your encrypted SQLite database snapshot, all <code>AES-256-GCM</code> vault documents, and a SHA-256 integrity manifest.
+                    </p>
+                    <form action="{{ route('settings.backups.create') }}" method="POST" class="mb-3">
+                        @csrf
+                        <button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold">
+                            <i class="bi bi-hdd-stack-fill me-1"></i>Create Encrypted Backup Now
+                        </button>
+                    </form>
+
+                    @if(!empty($backups))
+                        <div class="list-group list-group-flush border rounded-3">
+                            @foreach(array_slice($backups, 0, 5) as $bk)
+                                <div class="list-group-item px-3 py-2 d-flex justify-content-between align-items-center gap-2 small">
+                                    <div class="text-truncate">
+                                        <div class="fw-semibold text-navy text-truncate" title="{{ $bk['filename'] }}">{{ $bk['filename'] }}</div>
+                                        <small class="text-muted">{{ $bk['created_at'] }} &bull; {{ $bk['size_human'] }}</small>
+                                    </div>
+                                    <div class="d-flex gap-1 flex-shrink-0">
+                                        <a href="{{ route('settings.backups.download', $bk['filename']) }}" class="btn btn-xs btn-outline-navy py-0 px-2" title="Download backup"><i class="bi bi-download"></i></a>
+                                        <form action="{{ route('settings.backups.delete', $bk['filename']) }}" method="POST" class="m-0" onsubmit="return confirm('Delete this backup archive?')">
+                                            @csrf @method('DELETE')
+                                            <button type="submit" class="btn btn-xs btn-outline-danger py-0 px-2" title="Delete"><i class="bi bi-trash"></i></button>
+                                        </form>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    @else
+                        <div class="text-center small text-muted py-2">No backups created yet. Click above to generate your first encrypted backup.</div>
+                    @endif
+                </div>
+            </div>
+
             <div class="card border-0 shadow-sm mb-4" style="border-radius: 16px;">
                 <div class="card-header bg-transparent border-bottom py-3">
                     <h5 class="card-title mb-0 text-navy fw-bold"><i class="bi bi-bank me-2 text-warning"></i>Ministry Information</h5>

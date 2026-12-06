@@ -149,6 +149,13 @@
         </div>
         @endif
 
+        @if(session('status'))
+        <div class="alert alert-success d-flex align-items-center gap-2 mb-3" role="alert" style="border-radius:10px;font-size:13px;">
+            <i class="bi bi-check-circle-fill"></i>
+            <span>{{ session('status') }}</span>
+        </div>
+        @endif
+
         @if(session('error'))
         <div class="alert alert-danger d-flex align-items-center gap-2 mb-3" role="alert" style="border-radius:10px;font-size:13px;">
             <i class="bi bi-exclamation-triangle-fill"></i>

@@ -84,7 +84,7 @@ class ExcuseController extends Controller
         }
 
         $path = $request->hasFile('attachment')
-            ? $request->file('attachment')->store('employees/excuses', 'public')
+            ? \App\Services\EncryptedFileService::storeUploadedFile($request->file('attachment'), 'employees/excuses')
             : null;
 
         $excuse = ExcuseApplication::create([

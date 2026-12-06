@@ -176,7 +176,7 @@ class AdminUserSeeder extends Seeder
                 'date_of_birth'     => '1980-01-01',
                 'designation'       => 'System Administrator',
                 'employment_type'   => 'Permanent',
-                'email'             => 'admin@mys.gov.lr',
+                'email'             => 'dahnjrprince@gmail.com',
                 'password'          => 'Admin@MYS2024!',
                 'role'              => 'System Administrator',
                 'department_id'     => $hrDepartmentId,

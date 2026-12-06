@@ -239,7 +239,7 @@
                     <div class="list-group list-group-flush">
                         @forelse($recentEmployees as $emp)
                         <div class="list-group-item px-3 py-3 d-flex align-items-center gap-3 border-bottom">
-                            @if($emp->photo_path && file_exists(public_path("storage/{$emp->photo_path}")))
+                            @if($emp->has_photo)
                             <img src="{{ $emp->photo_url }}" alt="{{ $emp->full_name }}" class="rounded-circle border" style="width:38px; height:38px; object-fit:cover;">
                             @else
                             <div class="rounded-circle bg-navy text-white d-flex align-items-center justify-content-center fw-bold border" style="width:38px; height:38px; font-size:13px;">

@@ -16,7 +16,7 @@
     <div class="card border-0 shadow-sm mb-4 text-white overflow-hidden" style="background: linear-gradient(135deg, #0b1f4b 0%, #123f7a 55%, #1d4ed8 100%); border-radius: 16px;">
         <div class="card-body p-4">
             <div class="d-flex flex-column flex-lg-row align-items-lg-center gap-3">
-                @if($employee->photo_path && file_exists(public_path("storage/{$employee->photo_path}")))
+                @if($employee->has_photo)
                     <img src="{{ $employee->photo_url }}" alt="{{ $employee->full_name }}" class="rounded-circle border border-3 border-white shadow-sm" style="width:82px;height:82px;object-fit:cover;">
                 @else
                     <div class="rounded-circle bg-white text-navy d-flex align-items-center justify-content-center fw-bold flex-shrink-0 shadow-sm" style="width:82px;height:82px;font-size:26px;">
@@ -275,7 +275,7 @@
                                         <td class="small text-muted">{{ \Illuminate\Support\Str::limit($excuse->reason, 60) }}</td>
                                         <td>
                                             @if($excuse->attachment_path)
-                                                <a href="{{ asset('storage/' . $excuse->attachment_path) }}" target="_blank" class="btn btn-xs btn-outline-primary py-0 px-2 small"><i class="bi bi-paperclip"></i></a>
+                                                <a href="{{ route('secure-files.excuse-attachment', $excuse) }}" target="_blank" class="btn btn-xs btn-outline-primary py-0 px-2 small"><i class="bi bi-paperclip"></i></a>
                                             @else
                                                 <span class="text-muted small">—</span>
                                             @endif

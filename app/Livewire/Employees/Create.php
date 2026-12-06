@@ -443,15 +443,13 @@ class Create extends Component
                 $employeeNo = app(EmployeeService::class)->generateEmployeeNumber();
             }
 
-            // 2. Handle Photo Upload or Live Camera Snapshot
+            // 2. Handle Photo Upload or Live Camera Snapshot (Encrypted at rest)
             $photoPath = null;
             if ($this->photo) {
-                $photoPath = $this->photo->store('employees/photos', 'public');
+                $photoPath = \App\Services\EncryptedFileService::storeUploadedFile($this->photo, 'employees/photos', $employeeNo);
             } elseif (!empty($this->photo_base64)) {
                 $imageData = preg_replace('/^data:image\/\w+;base64,/', '', $this->photo_base64);
-                $fileName = 'employees/photos/' . uniqid() . '.jpg';
-                \Illuminate\Support\Facades\Storage::disk('public')->put($fileName, base64_decode($imageData));
-                $photoPath = $fileName;
+                $photoPath = \App\Services\EncryptedFileService::storeContents(base64_decode($imageData), 'employees/photos', $employeeNo);
             }
 
             // 3. Create Employee
@@ -556,9 +554,9 @@ class Create extends Component
                 ]);
             }
 
-            // 9. Save Contract/ID Document Uploads
+            // 9. Save Contract/ID Document Uploads (Encrypted at rest in private vault)
             if ($this->contract_file) {
-                $cPath = $this->contract_file->store('employees/documents', 'public');
+                $cPath = \App\Services\EncryptedFileService::storeUploadedFile($this->contract_file, 'employees/documents/' . $employee->id);
                 EmployeeDocument::create([
                     'employee_id'   => $employee->id,
                     'document_type' => 'contract',
@@ -570,7 +568,7 @@ class Create extends Component
                 ]);
             }
             if ($this->id_file) {
-                $idPath = $this->id_file->store('employees/documents', 'public');
+                $idPath = \App\Services\EncryptedFileService::storeUploadedFile($this->id_file, 'employees/documents/' . $employee->id);
                 EmployeeDocument::create([
                     'employee_id'   => $employee->id,
                     'document_type' => 'id_card',
@@ -582,7 +580,7 @@ class Create extends Component
                 ]);
             }
             if ($this->academic_attachment) {
-                $path = $this->academic_attachment->store('employees/documents', 'public');
+                $path = \App\Services\EncryptedFileService::storeUploadedFile($this->academic_attachment, 'employees/documents/' . $employee->id);
                 EmployeeDocument::create([
                     'employee_id'   => $employee->id,
                     'document_type' => 'academic',
@@ -597,7 +595,7 @@ class Create extends Component
                 if (!$document) {
                     continue;
                 }
-                $path = $document->store('employees/documents', 'public');
+                $path = \App\Services\EncryptedFileService::storeUploadedFile($document, 'employees/documents/' . $employee->id);
                 EmployeeDocument::create([
                     'employee_id'   => $employee->id,
                     'document_type' => 'supporting',

@@ -15,7 +15,7 @@ class User extends Authenticatable
     use HasApiTokens, HasRoles, Notifiable, SoftDeletes;
 
     protected $fillable = [
-        'name', 'email', 'password', 'employee_id',
+        'name', 'email', 'password', 'password_changed_at', 'employee_id',
         'is_active', 'two_factor_secret', 'two_factor_recovery_codes',
         'two_factor_confirmed_at', 'last_login_at', 'last_login_ip',
         'force_password_change',
@@ -28,6 +28,7 @@ class User extends Authenticatable
 
     protected $casts = [
         'email_verified_at'       => 'datetime',
+        'password_changed_at'     => 'datetime',
         'two_factor_confirmed_at' => 'datetime',
         'last_login_at'           => 'datetime',
         'is_active'               => 'boolean',
@@ -67,5 +68,30 @@ class User extends Authenticatable
     public function getPrimaryRoleAttribute(): string
     {
         return $this->roles->first()?->name ?? 'No Role';
+    }
+
+    public function isPasswordExpired(): bool
+    {
+        if (!config('security.enforce_password_expiry', true)) {
+            return false;
+        }
+        $maxDays = max(1, (int) config('security.password_expiry_days', 90));
+        $changedAt = $this->password_changed_at ?? $this->created_at;
+        if (!$changedAt) {
+            return false;
+        }
+        return $changedAt->copy()->addDays($maxDays)->isPast();
+    }
+
+    public function daysUntilPasswordExpiry(): int
+    {
+        $maxDays = max(1, (int) config('security.password_expiry_days', 90));
+        $changedAt = $this->password_changed_at ?? $this->created_at ?? now();
+        return (int) now()->diffInDays($changedAt->copy()->addDays($maxDays), false);
+    }
+
+    public function mustChangePassword(): bool
+    {
+        return (bool) $this->force_password_change || $this->isPasswordExpired();
     }
 }

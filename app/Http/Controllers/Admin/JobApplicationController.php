@@ -61,9 +61,7 @@ class JobApplicationController extends Controller
 
         if ($request->hasFile('resume')) {
             $file = $request->file('resume');
-            $filename = time() . '_' . $file->getClientOriginalName();
-            $path = $file->storeAs('recruitment/resumes', $filename, 'public');
-            $data['resume_path'] = $path;
+            $data['resume_path'] = \App\Services\EncryptedFileService::storeUploadedFile($file, 'recruitment/resumes');
         }
 
         $app = JobApplication::create($data);
@@ -108,7 +106,7 @@ class JobApplicationController extends Controller
         $name = $app->applicant_name;
 
         if ($app->resume_path) {
-            \Illuminate\Support\Facades\Storage::disk('public')->delete($app->resume_path);
+            \App\Services\EncryptedFileService::delete($app->resume_path);
         }
 
         $app->delete();

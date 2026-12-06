@@ -47,7 +47,7 @@ class EmployeeService
             if ($photo) {
                 // Delete old photo
                 if ($employee->photo_path) {
-                    \Storage::disk('public')->delete($employee->photo_path);
+                    EncryptedFileService::delete($employee->photo_path);
                 }
                 $data['photo_path'] = $this->storePhoto($photo, $employee->employee_no);
             }
@@ -76,9 +76,7 @@ class EmployeeService
 
     private function storePhoto(UploadedFile $photo, string $employeeNo): string
     {
-        $filename = 'employees/photos/' . Str::slug($employeeNo) . '_' . time() . '.' . $photo->getClientOriginalExtension();
-        $photo->storeAs('', $filename, 'public');
-        return $filename;
+        return EncryptedFileService::storeUploadedFile($photo, 'employees/photos', $employeeNo);
     }
 
     private function syncEducation(Employee $employee, array $records): void

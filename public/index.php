@@ -1,5 +1,9 @@
 <?php
 
+if (PHP_SAPI === 'cli-server') {
+    @set_time_limit(120);
+}
+
 use Illuminate\Foundation\Application;
 use Illuminate\Http\Request;
 

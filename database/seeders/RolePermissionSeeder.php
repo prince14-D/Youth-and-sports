@@ -20,8 +20,12 @@ class RolePermissionSeeder extends Seeder
             'view minister dashboard',
             'view dma dashboard',
 
-            // Paperless Document Workflow & Tracking
-            'view document workflow', 'create document workflow', 'approve document workflow', 'track all documents',
+            // Paperless Document Workflow, Versioning, Digital Signatures & Tracking
+            'view document workflow', 'create document workflow', 'approve document workflow',
+            'track all documents', 'sign documents', 'manage document versions',
+
+            // Department Work & Task Assignment Workflow
+            'view department tasks', 'assign department tasks',
 
             // Asset Requisitions
             'manage asset requests', 'approve asset requests',
@@ -77,8 +81,8 @@ class RolePermissionSeeder extends Seeder
             // Stadium Management
             'view stadium management', 'manage stadium management',
 
-            // System
-            'manage system settings',
+            // System & Security Backups
+            'manage system settings', 'manage system backups',
         ];
 
         foreach ($permissions as $permission) {
@@ -272,6 +276,7 @@ class RolePermissionSeeder extends Seeder
                 'view leave', 'approve leave',
                 'view excuses', 'approve excuses',
                 'view performance', 'create appraisals',
+                'view document workflow', 'create document workflow', 'approve document workflow',
             ],
 
             'Employee' => [
@@ -282,6 +287,7 @@ class RolePermissionSeeder extends Seeder
                 'view payslips',
                 'view directory',
                 'manage grievances',
+                'view document workflow', 'create document workflow', 'sign documents', 'manage document versions',
             ],
 
             'Contractor' => [
@@ -291,6 +297,7 @@ class RolePermissionSeeder extends Seeder
                 'view payslips',
                 'view directory',
                 'manage grievances',
+                'view document workflow', 'create document workflow', 'sign documents', 'manage document versions',
             ],
 
             'Auditor' => [
@@ -312,7 +319,25 @@ class RolePermissionSeeder extends Seeder
             ],
         ];
 
+        $taskManagerRoles = [
+            'System Administrator', 'Minister', 'Deputy Minister for Administration',
+            'Human Resource Director', 'Assistant HR Director', 'HR Officer',
+            'Department Head', 'Director/Manager', 'Supervisor',
+            'Finance Officer', 'Asset Manager', 'Procurement Officer', 'Stadium Manager',
+        ];
+
         foreach ($rolePermissions as $roleName => $permissionNames) {
+            if (in_array('create document workflow', $permissionNames, true)) {
+                $permissionNames = array_values(array_unique(array_merge($permissionNames, [
+                    'sign documents',
+                    'manage document versions',
+                ])));
+            }
+            // Every staff member can view & submit their assigned department tasks
+            $permissionNames = array_values(array_unique(array_merge($permissionNames, ['view department tasks'])));
+            if (in_array($roleName, $taskManagerRoles, true)) {
+                $permissionNames = array_values(array_unique(array_merge($permissionNames, ['assign department tasks'])));
+            }
             $role = Role::firstOrCreate(['name' => $roleName, 'guard_name' => 'web']);
             $role->syncPermissions($permissionNames);
         }

@@ -13,6 +13,9 @@ class MinistryDocument extends Model
 {
     use SoftDeletes;
 
+    public const CHANNEL_DEPARTMENT = 'department_workflow';
+    public const CHANNEL_DIRECT = 'direct_channel';
+
     public const DOCUMENT_TYPES = [
         'Salary / Payroll Approval Request',
         'Budget / Payment Requisition',
@@ -24,6 +27,9 @@ class MinistryDocument extends Model
         'NYPP Youth Program Proposal',
         'Internal Audit Irregularity / Compliance Escalation',
         'Official Correspondence / Directive',
+        'Employee Internal Memo / Channel File',
+        'Contract / Legal Document',
+        'Training / Report / Presentation',
         'Other',
     ];
 
@@ -31,13 +37,16 @@ class MinistryDocument extends Model
         'tracking_number',
         'subject',
         'document_type',
+        'document_year',
         'priority',
         'confidentiality',
+        'channel_type',
         'origin_department_id',
         'current_department_id',
         'destination_department_id',
         'destination_user_id',
         'allowed_department_ids',
+        'channel_member_ids',
         'sender_id',
         'current_handler_id',
         'amount_lrd',
@@ -50,12 +59,15 @@ class MinistryDocument extends Model
         'attachment_original_name',
         'status',
         'revision_count',
+        'current_version',
         'received_at_current_office_at',
         'completed_at',
     ];
 
     protected $casts = [
+        'document_year'                 => 'integer',
         'allowed_department_ids'        => 'array',
+        'channel_member_ids'            => 'array',
         'amount_lrd'                    => 'decimal:2',
         'amount_usd'                    => 'decimal:2',
         'revision_count'                => 'integer',
@@ -111,6 +123,50 @@ class MinistryDocument extends Model
         return $this->hasOne(DocumentRoutingLog::class)->latestOfMany('id');
     }
 
+    public function versions(): HasMany
+    {
+        return $this->hasMany(DocumentVersion::class)->orderByDesc('version_number');
+    }
+
+    public function signatures(): HasMany
+    {
+        return $this->hasMany(DocumentSignature::class)->orderByDesc('signed_at');
+    }
+
+    public function channelMessages(): HasMany
+    {
+        return $this->hasMany(DocumentChannelMessage::class)->orderBy('created_at')->orderBy('id');
+    }
+
+    public function isDirectChannel(): bool
+    {
+        return $this->channel_type === self::CHANNEL_DIRECT;
+    }
+
+    public function effectiveChannelMemberIds(): array
+    {
+        $ids = array_map('intval', is_array($this->channel_member_ids) ? $this->channel_member_ids : []);
+        if ($this->sender_id) {
+            $ids[] = (int) $this->sender_id;
+        }
+        if ($this->destination_user_id) {
+            $ids[] = (int) $this->destination_user_id;
+        }
+        return array_values(array_unique(array_filter($ids)));
+    }
+
+    public function channelMembers()
+    {
+        $ids = $this->effectiveChannelMemberIds();
+        if (empty($ids)) {
+            return collect();
+        }
+        return User::with(['employee.department', 'roles'])
+            ->whereIn('id', $ids)
+            ->orderBy('name')
+            ->get();
+    }
+
     // ─── Strict Visibility & Privacy Enforcement ─────────────────────────────
 
     public function hasExecutiveOversight(?User $user): bool
@@ -128,12 +184,17 @@ class MinistryDocument extends Model
             return false;
         }
 
+        // Strict Channel-Only Privacy: ONLY sender & explicitly tagged channel members can view
+        if ($this->isDirectChannel()) {
+            return in_array((int) $user->id, $this->effectiveChannelMemberIds(), true);
+        }
+
         if ($this->hasExecutiveOversight($user)) {
             return true;
         }
 
-        // Sender or directly destined person always sees the file
-        if ((int) $this->sender_id === (int) $user->id || ($this->destination_user_id && (int) $this->destination_user_id === (int) $user->id)) {
+        // Sender, directly destined person, or tagged channel member always sees the file
+        if (in_array((int) $user->id, $this->effectiveChannelMemberIds(), true)) {
             return true;
         }
 
@@ -153,6 +214,16 @@ class MinistryDocument extends Model
     {
         if (!$user || in_array($this->status, ['Completed', 'Rejected'], true)) {
             return false;
+        }
+
+        // Direct Private Channel: tagged recipients (non-sender) or sender when reverted can act
+        if ($this->isDirectChannel()) {
+            if ($this->status === 'Returned') {
+                return $this->canSenderResubmit($user);
+            }
+            $memberIds = $this->effectiveChannelMemberIds();
+            return in_array((int) $user->id, $memberIds, true)
+                && ((int) $user->id !== (int) $this->sender_id || count($memberIds) === 1);
         }
 
         if ($user->hasRole('System Administrator')) {
@@ -191,6 +262,9 @@ class MinistryDocument extends Model
         if (!$user || $this->status !== 'Returned') {
             return false;
         }
+        if ($this->isDirectChannel()) {
+            return (int) $this->sender_id === (int) $user->id;
+        }
         if ($user->hasRole('System Administrator')) {
             return true;
         }
@@ -205,6 +279,9 @@ class MinistryDocument extends Model
     {
         if (!$user || in_array($this->status, ['Completed', 'Rejected'], true)) {
             return false;
+        }
+        if ($this->isDirectChannel()) {
+            return $this->canUserView($user);
         }
         return $this->canUserActOnCurrentOffice($user)
             || $this->hasExecutiveOversight($user)
@@ -222,22 +299,42 @@ class MinistryDocument extends Model
 
     public function scopeVisibleTo(Builder $query, User $user): Builder
     {
-        if ($this->hasExecutiveOversight($user)) {
-            return $query;
-        }
-
+        $isExecutive = $this->hasExecutiveOversight($user);
         $deptId = $user->employee?->department_id;
 
-        return $query->where(function (Builder $q) use ($user, $deptId) {
-            $q->where('sender_id', $user->id)
-              ->orWhere('destination_user_id', $user->id);
+        return $query->where(function (Builder $outer) use ($user, $deptId, $isExecutive) {
+            // 1. Direct Employee Channels: STRICTLY visible ONLY to channel members
+            $outer->where(function (Builder $direct) use ($user) {
+                $direct->where('channel_type', self::CHANNEL_DIRECT)
+                       ->where(function (Builder $m) use ($user) {
+                           $m->where('sender_id', $user->id)
+                             ->orWhere('destination_user_id', $user->id)
+                             ->orWhereJsonContains('channel_member_ids', (int) $user->id);
+                       });
+            });
 
-            if ($deptId) {
-                $q->orWhere('origin_department_id', $deptId)
-                  ->orWhere('current_department_id', $deptId)
-                  ->orWhere('destination_department_id', $deptId)
-                  ->orWhereJsonContains('allowed_department_ids', (int) $deptId);
-            }
+            // 2. Department Workflow Documents
+            $outer->orWhere(function (Builder $dept) use ($user, $deptId, $isExecutive) {
+                $dept->where(function (Builder $t) {
+                    $t->whereNull('channel_type')
+                      ->orWhere('channel_type', '!=', self::CHANNEL_DIRECT);
+                });
+
+                if (!$isExecutive) {
+                    $dept->where(function (Builder $q) use ($user, $deptId) {
+                        $q->where('sender_id', $user->id)
+                          ->orWhere('destination_user_id', $user->id)
+                          ->orWhereJsonContains('channel_member_ids', (int) $user->id);
+
+                        if ($deptId) {
+                            $q->orWhere('origin_department_id', $deptId)
+                              ->orWhere('current_department_id', $deptId)
+                              ->orWhere('destination_department_id', $deptId)
+                              ->orWhereJsonContains('allowed_department_ids', (int) $deptId);
+                        }
+                    });
+                }
+            });
         });
     }
 

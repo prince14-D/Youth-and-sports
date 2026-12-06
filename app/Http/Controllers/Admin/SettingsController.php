@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Services\AuditService;
+use App\Services\BackupService;
+use App\Services\EncryptedFileService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
@@ -36,7 +38,17 @@ class SettingsController extends Controller
             'from_name'    => (string) config('mail.from.name'),
         ];
 
-        return view('settings.index', compact('settings', 'mailConfig'));
+        $securityConfig = [
+            'email_2fa_enabled'       => (bool) config('security.email_2fa_enabled', true),
+            'otp_ttl_minutes'         => (int) config('security.otp_ttl_minutes', 10),
+            'otp_max_attempts'        => (int) config('security.otp_max_attempts', 5),
+            'file_encryption_enabled' => (bool) config('security.file_encryption_enabled', true),
+            'vault'                   => EncryptedFileService::vaultStats(),
+        ];
+
+        $backups = BackupService::listBackups();
+
+        return view('settings.index', compact('settings', 'mailConfig', 'securityConfig', 'backups'));
     }
 
     public function update(Request $request): RedirectResponse
@@ -138,6 +150,132 @@ class SettingsController extends Controller
         } catch (\Throwable $e) {
             return back()->with('error', 'SMTP delivery failed: ' . $e->getMessage());
         }
+    }
+
+    public function updateSecurity(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'email_2fa_enabled'       => 'nullable|boolean',
+            'otp_ttl_minutes'         => 'required|integer|min:3|max:30',
+            'otp_max_attempts'        => 'required|integer|min:3|max:10',
+            'file_encryption_enabled' => 'nullable|boolean',
+        ]);
+
+        $envPath = base_path('.env');
+        if (!is_file($envPath) || !is_writable($envPath)) {
+            return back()->with('error', '.env file is not writable on this server.');
+        }
+
+        $updates = [
+            'EMAIL_2FA_ENABLED'       => $request->boolean('email_2fa_enabled') ? 'true' : 'false',
+            'EMAIL_2FA_TTL_MINUTES'   => (string) $data['otp_ttl_minutes'],
+            'EMAIL_2FA_MAX_ATTEMPTS'  => (string) $data['otp_max_attempts'],
+            'FILE_ENCRYPTION_ENABLED' => $request->boolean('file_encryption_enabled') ? 'true' : 'false',
+        ];
+
+        $envContent = file_get_contents($envPath);
+        foreach ($updates as $key => $value) {
+            $pattern = "/^{$key}=.*$/m";
+            if (preg_match($pattern, $envContent)) {
+                $envContent = preg_replace($pattern, "{$key}={$value}", $envContent, 1);
+            } else {
+                $envContent .= "\n{$key}={$value}";
+            }
+        }
+        file_put_contents($envPath, $envContent);
+
+        try {
+            Artisan::call('config:clear');
+        } catch (\Throwable $e) {
+            // Non-blocking
+        }
+
+        AuditService::log(
+            'security_updated',
+            'SystemSettings',
+            1,
+            [],
+            $updates,
+            'Updated Email 2FA & AES-256-GCM File Vault security settings'
+        );
+
+        return redirect()->route('settings.index')->with('success', 'Security & File Encryption settings saved successfully!');
+    }
+
+    public function encryptExistingFiles(): RedirectResponse
+    {
+        $result = EncryptedFileService::encryptAllLegacyFiles();
+
+        AuditService::log(
+            'files_encrypted',
+            'SystemSettings',
+            1,
+            [],
+            $result,
+            "Encrypted {$result['encrypted']} legacy uploaded file(s) into the AES-256-GCM private vault"
+        );
+
+        $msg = "Encrypted & secured {$result['encrypted']} file(s) in the private AES-256-GCM vault ({$result['already_encrypted']} already encrypted).";
+        if ($result['errors'] > 0) {
+            return redirect()->route('settings.index')->with('error', $msg . " {$result['errors']} file(s) failed.");
+        }
+
+        return redirect()->route('settings.index')->with('success', $msg);
+    }
+
+    public function createBackup(Request $request): RedirectResponse
+    {
+        try {
+            $result = BackupService::createBackup($request->user()?->name);
+            AuditService::log(
+                'system_backup_created',
+                'SystemSettings',
+                1,
+                [],
+                $result,
+                "Created encrypted system backup: {$result['filename']} ({$result['vault_files']} vault files)"
+            );
+            return redirect()->route('settings.index')->with('success', "Encrypted system backup created: {$result['filename']} ({$result['vault_files']} vault files included).");
+        } catch (\Throwable $e) {
+            return redirect()->route('settings.index')->with('error', 'Backup failed: ' . $e->getMessage());
+        }
+    }
+
+    public function downloadBackup(string $filename)
+    {
+        $path = BackupService::resolveBackupPath($filename);
+        abort_unless($path && is_file($path), 404, 'Backup file not found.');
+
+        AuditService::log(
+            'system_backup_downloaded',
+            'SystemSettings',
+            1,
+            [],
+            ['filename' => basename($path)],
+            "Downloaded encrypted system backup: " . basename($path)
+        );
+
+        return response()->download($path, basename($path), [
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control'          => 'private, no-store, max-age=0',
+        ]);
+    }
+
+    public function deleteBackup(string $filename): RedirectResponse
+    {
+        $deleted = BackupService::deleteBackup($filename);
+        abort_unless($deleted, 404, 'Backup file not found.');
+
+        AuditService::log(
+            'system_backup_deleted',
+            'SystemSettings',
+            1,
+            [],
+            ['filename' => basename($filename)],
+            "Deleted system backup: " . basename($filename)
+        );
+
+        return redirect()->route('settings.index')->with('success', 'Backup archive deleted.');
     }
 
     private function quoteEnvValue(string $value): string

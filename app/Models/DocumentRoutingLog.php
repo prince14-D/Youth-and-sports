@@ -64,6 +64,9 @@ class DocumentRoutingLog extends Model
             'forwarded'            => 'Forwarded',
             'received'             => 'Received',
             'dispatched'           => 'Dispatched',
+            'signed'               => 'Digitally Signed',
+            'edited'               => 'New Version',
+            'tagged'               => 'Channel Tagged',
             default                => ucfirst((string) $this->action),
         };
     }
@@ -75,7 +78,9 @@ class DocumentRoutingLog extends Model
             'returned', 'reverted'  => 'bg-warning text-dark',
             'rejected'              => 'bg-danger',
             'feedback'              => 'bg-info text-dark',
-            'resubmitted'           => 'bg-primary',
+            'resubmitted', 'edited' => 'bg-primary',
+            'signed'                => 'bg-success-subtle text-success border border-success-subtle',
+            'tagged'                => 'bg-purple text-white bg-dark',
             default                 => 'bg-navy',
         };
     }

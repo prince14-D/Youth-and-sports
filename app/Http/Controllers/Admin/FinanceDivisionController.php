@@ -221,7 +221,7 @@ class FinanceDivisionController extends Controller
 
         $voucherNo = FinancialTransaction::generateVoucherNo($data['transaction_type']);
         $attachmentPath = $request->hasFile('attachment')
-            ? $request->file('attachment')->store('finance/vouchers', 'public')
+            ? \App\Services\EncryptedFileService::storeUploadedFile($request->file('attachment'), 'finance/vouchers')
             : null;
 
         $isInflow = $data['transaction_type'] === 'Budget Release / Receipt';

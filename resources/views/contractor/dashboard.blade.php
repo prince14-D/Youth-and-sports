@@ -16,7 +16,7 @@
     <div class="card border-0 shadow-sm mb-4 text-white overflow-hidden" style="background: linear-gradient(135deg, #064e3b 0%, #0f5132 45%, #123f7a 100%); border-radius: 16px;">
         <div class="card-body p-4">
             <div class="d-flex flex-column flex-lg-row align-items-lg-center gap-3">
-                @if($contractor->photo_path && file_exists(public_path("storage/{$contractor->photo_path}")))
+                @if($contractor->has_photo)
                     <img src="{{ $contractor->photo_url }}" alt="{{ $contractor->full_name }}" class="rounded-circle border border-3 border-white shadow-sm" style="width:82px;height:82px;object-fit:cover;">
                 @else
                     <div class="rounded-circle bg-white text-dark d-flex align-items-center justify-content-center fw-bold flex-shrink-0 shadow-sm" style="width:82px;height:82px;font-size:26px;">
@@ -316,7 +316,7 @@
                                         <td class="small text-muted">{{ \Illuminate\Support\Str::limit($excuse->reason, 60) }}</td>
                                         <td>
                                             @if($excuse->attachment_path)
-                                                <a href="{{ asset('storage/' . $excuse->attachment_path) }}" target="_blank" class="btn btn-xs btn-outline-primary py-0 px-2 small"><i class="bi bi-paperclip"></i></a>
+                                                <a href="{{ route('secure-files.excuse-attachment', $excuse) }}" target="_blank" class="btn btn-xs btn-outline-primary py-0 px-2 small"><i class="bi bi-paperclip"></i></a>
                                             @else
                                                 <span class="text-muted small">—</span>
                                             @endif
@@ -364,7 +364,7 @@
                 <div class="card-body p-0">
                     <div class="list-group list-group-flush">
                         @forelse($contractor->documents as $doc)
-                            <a href="{{ asset('storage/' . $doc->file_path) }}" target="_blank" class="list-group-item list-group-item-action px-3 py-2.5 d-flex justify-content-between align-items-center small">
+                            <a href="{{ $doc->file_url }}" target="_blank" class="list-group-item list-group-item-action px-3 py-2.5 d-flex justify-content-between align-items-center small">
                                 <div>
                                     <div class="fw-semibold text-navy"><i class="bi bi-file-earmark-text me-1 text-danger"></i>{{ $doc->title }}</div>
                                     <small class="text-muted">{{ ucfirst($doc->document_type) }} {{ $doc->file_size ? '• ' . $doc->file_size : '' }}</small>

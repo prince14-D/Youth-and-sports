@@ -56,7 +56,7 @@ class EmployeeRecruitmentController extends Controller
         $resumePath = null;
         if ($request->hasFile('resume')) {
             $file = $request->file('resume');
-            $resumePath = $file->storeAs('recruitment/resumes', time() . '_' . $file->getClientOriginalName(), 'public');
+            $resumePath = \App\Services\EncryptedFileService::storeUploadedFile($file, 'recruitment/resumes');
         }
 
         $application = JobApplication::create([
